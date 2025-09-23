@@ -33,13 +33,7 @@
 #include <linux/rculist.h>
 #include <sucompat.h>
 #include <linux/spinlock.h>
-
-#define ANDROID_UNAME_SYSNAME 0x1001
-#define ANDROID_UNAME_NODENAME 0x1002
-#define ANDROID_UNAME_RELEASE 0x1003
-#define ANDROID_UNAME_VERSION 0x1004
-#define ANDROID_UNAME_MACHINE 0x1005
-#define ANDROID_UNAME_DOMAINNAME 0x1006
+#include <spoof_uname.h>
 
 #define MAX_SPOOF_UNAME_FIELDS 6
 
@@ -232,7 +226,7 @@ static void before_sys_newuname(hook_fargs1_t *args, void *udata)
     if (get_spoofed_uname(&spoofed)) {
         // Copy spoofed values to user space
         int rc = compat_copy_to_user(name, &spoofed, sizeof(spoofed));
-        if (rc > 0) {
+        if (!rc) {
             // Successfully copied spoofed data, skip the original syscall
             args->skip_origin = 1;
             args->ret = 0; // Success

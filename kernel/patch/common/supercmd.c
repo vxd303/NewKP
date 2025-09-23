@@ -16,6 +16,7 @@
 #include <linux/slab.h>
 #include <module.h>
 #include <user_event.h>
+#include <spoof_uname.h>
 
 static char *__user supercmd_str_to_user_sp(const char *data, uintptr_t *sp)
 {
@@ -86,6 +87,11 @@ static const char supercmd_help[] =
     "      exclude_list                     List all exclude UIDs.\n"
     "      exclude <UID> [1|0]              Get or Reset exclude policy for UID.\n"
 #endif
+    "  spoof_uname <SubCommand> [...]: Manage uname spoof rules\n"
+    "    SubCommand:\n"
+    "      set <FIELD> <VALUE>              Spoof FIELD with VALUE (max 64 chars).\n"
+    "      remove <FIELD>                   Remove spoof for FIELD.\n"
+    "    FIELD: sysname|nodename|release|version|machine|domainname\n"
     "  event <EVENT>                        Report EVENT.\n"
     "\n"
     "The command below requires superkey authentication.\n"
@@ -222,6 +228,70 @@ static void handle_cmd_sumgr(char **__user u_filename_p, const char **carr, char
     }
 #endif
     else {
+        cmd_res->err_msg = "invalid subcommand";
+    }
+}
+
+static int spoof_uname_field_type(const char *field)
+{
+    if (!field) return -EINVAL;
+
+    if (!strcmp(field, "sysname")) return ANDROID_UNAME_SYSNAME;
+    if (!strcmp(field, "nodename")) return ANDROID_UNAME_NODENAME;
+    if (!strcmp(field, "release")) return ANDROID_UNAME_RELEASE;
+    if (!strcmp(field, "version")) return ANDROID_UNAME_VERSION;
+    if (!strcmp(field, "machine")) return ANDROID_UNAME_MACHINE;
+    if (!strcmp(field, "domainname")) return ANDROID_UNAME_DOMAINNAME;
+
+    return -EINVAL;
+}
+
+static void handle_cmd_spoof_uname(const char **carr, char *buffer, int buflen, struct cmd_res *cmd_res)
+{
+    const char *sub_cmd = carr[1];
+    if (!sub_cmd) {
+        cmd_res->err_msg = "missing subcommand";
+        return;
+    }
+
+    if (!strcmp(sub_cmd, "set")) {
+        const char *field = carr[2];
+        const char *value = carr[3];
+        int type = spoof_uname_field_type(field);
+        if (type < 0) {
+            cmd_res->err_msg = "invalid field";
+            return;
+        }
+        if (!value) {
+            cmd_res->err_msg = "missing value";
+            return;
+        }
+
+        size_t len = strlen(value);
+        if (len > 63) {
+            cmd_res->err_msg = "value too long (max 64 chars)";
+            return;
+        }
+
+        cmd_res->rc = add_spoof_uname(type, value);
+        if (cmd_res->rc) return;
+
+        snprintf(buffer, buflen, "spoof_uname set %s %s", field, value);
+        cmd_res->msg = buffer;
+    } else if (!strcmp(sub_cmd, "remove")) {
+        const char *field = carr[2];
+        int type = spoof_uname_field_type(field);
+        if (type < 0) {
+            cmd_res->err_msg = "invalid field";
+            return;
+        }
+
+        cmd_res->rc = remove_spoof_uname(type);
+        if (cmd_res->rc) return;
+
+        snprintf(buffer, buflen, "spoof_uname remove %s", field);
+        cmd_res->msg = buffer;
+    } else {
         cmd_res->err_msg = "invalid subcommand";
     }
 }
@@ -452,6 +522,8 @@ void handle_supercmd(char **__user u_filename_p, char **__user uargv)
         goto echo;
     } else if (!strcmp("sumgr", cmd)) {
         handle_cmd_sumgr(u_filename_p, carr, buffer, sizeof(buffer), &cmd_res);
+    } else if (!strcmp("spoof_uname", cmd)) {
+        handle_cmd_spoof_uname(carr, buffer, sizeof(buffer), &cmd_res);
     } else if (!strcmp("event", cmd)) {
         if (carr[1]) {
             cmd_res.rc = report_user_event(carr[1], carr[2]);
